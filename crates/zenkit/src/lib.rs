@@ -93,11 +93,17 @@ impl Limits {
     /// Gothic I, Gothic II with Night of the Raven and six mods: every file of
     /// each installation that the crate reads with unbounded limits, each
     /// archive mounted, written back, and every instance of every class of
-    /// their scripts initialized. A value
-    /// therefore covers its measured maximum with a margin of two to four
-    /// times; the source states both for each value. Fields that no measured
-    /// file used (Union compression, embedded material tables, texture
-    /// conversion, some script runtime bounds) keep their defaults.
+    /// their scripts initialized. A value therefore covers its measured
+    /// maximum with a margin of two to four times; the source states both for
+    /// each value. Fields that no measured file used (Union compression,
+    /// embedded material tables, texture conversion, some script runtime
+    /// bounds) keep their defaults.
+    ///
+    /// The presets are not a superset of the defaults: in places they are
+    /// tighter, notably the byte limits of a mesh, a texture and a font, the
+    /// VM's fuel, the instruction count of [`daedalus::DecodeLimits`] and the
+    /// dimension of a world's lightmaps. A caller reading mods that were not
+    /// measured may need the defaults or larger values there.
     ///
     /// Running game logic in [`daedalus::vm`] may need more than the measured
     /// instance initialization. Values that do not fit `usize` on the target

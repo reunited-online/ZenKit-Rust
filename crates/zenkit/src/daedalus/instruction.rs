@@ -175,6 +175,10 @@ impl Default for DecodeLimits {
 impl DecodeLimits {
     /// A preset for decoding the compiled scripts of whole installations.
     /// See [`crate::Limits::for_installs`] for how the values were measured.
+    ///
+    /// The preset is tighter than the default (2^21 instructions against
+    /// 4,000,000); a caller decoding scripts of mods that were not measured
+    /// may need the default or a larger value.
     pub fn for_installs() -> Self {
         Self {
             // measured 568_561, 3.69x
