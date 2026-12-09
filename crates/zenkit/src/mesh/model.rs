@@ -264,7 +264,7 @@ fn read_skin_tolerant(
             Step::Section(declared) => {
                 let p = r.position() - 6;
                 once(&mut seen, 2, p)?;
-                s.mesh = mrm::section_by_structure(r, game, b, t, p, declared)?;
+                s.mesh = mrm::section_by_structure(r, game, b, t, p, declared, &known)?;
                 continue;
             }
             Step::Stop => unreachable!("an incomplete read does not stop"),
@@ -499,7 +499,7 @@ pub(super) fn read_model_mesh_tolerant(
                     .get_mut(names_index)
                     .ok_or_else(|| at(ErrorKind::InvalidData, p))?;
                 let name = std::mem::take(name);
-                let mesh = mrm::section_by_structure(r, game, b, t, p, declared)?;
+                let mesh = mrm::section_by_structure(r, game, b, t, p, declared, &known)?;
                 m.attachments.push(Attachment {
                     name,
                     mesh,

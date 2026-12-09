@@ -203,7 +203,15 @@ pub(super) fn read_tolerant(
                 if mesh.is_some() {
                     return Err(at(ErrorKind::InvalidData, p));
                 }
-                mesh = Some(section_by_structure(r, game, b, t, p, declared)?);
+                mesh = Some(section_by_structure(
+                    r,
+                    game,
+                    b,
+                    t,
+                    p,
+                    declared,
+                    &[0xb100, 0xb1ff],
+                )?);
                 continue;
             }
             Step::Stop => return Ok(mesh.expect("complete mesh")),
@@ -234,6 +242,11 @@ pub(super) fn read_tolerant(
 }
 /// Lenient mode: read a mesh section after its chunk header at `header`, by the
 /// section's own structure, and note a declared length that differs from it.
+/// When the chunk declares more than the section holds, no chunk with an id of
+/// `known` starts where the section ends, and the declared end is the end of
+/// the input or the start of such a chunk, the chunk holds extra data after the
+/// section: it is skipped and noted as trailing bytes. Otherwise the declared
+/// length is wrong and reading goes on where the section ends.
 pub(crate) fn section_by_structure(
     r: &mut Reader<'_>,
     game: GameVersion,
@@ -241,19 +254,41 @@ pub(crate) fn section_by_structure(
     t: &mut Tolerate,
     header: usize,
     declared: u32,
+    known: &[u16],
 ) -> Result<MultiResolutionMesh> {
     let start = r.position();
     let mesh = read_section(r, game, b, t)?;
     let read = r.position() - start;
-    if read != declared as usize {
-        t.note(
+    let declared = declared as usize;
+    if read == declared {
+        return Ok(mesh);
+    }
+    let chunk_at = |mut probe: Reader<'_>| {
+        probe.u16(CTX).is_ok_and(|id| known.contains(&id))
+            && probe
+                .u32(CTX)
+                .is_ok_and(|n| n as usize <= probe.remaining())
+    };
+    let extra = declared.checked_sub(read).filter(|&extra| {
+        let mut probe = r.clone();
+        !chunk_at(r.clone())
+            && probe.take_bytes(extra, CTX).is_ok()
+            && (probe.remaining() == 0 || chunk_at(probe))
+    });
+    match extra {
+        Some(bytes) => {
+            let p = r.position();
+            r.take_bytes(bytes, CTX)?;
+            t.note(p, DiagnosticKind::TrailingBytes { bytes });
+        }
+        None => t.note(
             header,
             DiagnosticKind::ChunkLength {
                 id: 0xb100,
-                declared,
+                declared: declared as u32,
                 read,
             },
-        );
+        ),
     }
     Ok(mesh)
 }

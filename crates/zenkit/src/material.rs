@@ -701,6 +701,16 @@ impl MaterialRecord {
         let mismatch = if let Some(declared_end) = declared_end {
             reader.close_released_object()?;
             let read_end = reader.position();
+            // A record longer than its fields holds extra data when the next
+            // record starts at its declared end and not where its fields end;
+            // skip it. Otherwise the declared length is wrong and the next
+            // record or field follows the fields.
+            if declared_end > read_end
+                && !reader.binary_record_at(read_end, CLASS)
+                && reader.binary_record_at(declared_end, CLASS)
+            {
+                reader.skip_to(declared_end)?;
+            }
             (read_end != declared_end).then(|| (p, declared_end - p, read_end - p))
         } else {
             if !reader.end_object()? {

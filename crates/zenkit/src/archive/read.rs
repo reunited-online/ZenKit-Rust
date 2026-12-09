@@ -627,6 +627,45 @@ impl<'a> Reader<'a> {
         };
         Ok(std::mem::replace(&mut self.ends[depth - 1], outer))
     }
+    /// Whether a BINARY record of `class` starts at absolute offset `at` inside
+    /// the current frame, preceded by a string field equal to the record's
+    /// first string field, as in embedded material lists (the name before
+    /// each material). The cursor and frames are unchanged.
+    pub(crate) fn binary_record_at(&self, at: usize, class: &[u8]) -> bool {
+        fn record(r: &mut Bytes<'_>, class: &[u8], limit: usize) -> Result<bool> {
+            let prefix = r.terminated(0, limit, CTX)?;
+            let length = r.u32(CTX)? as usize;
+            if length < 12 || length - 4 > r.remaining() {
+                return Ok(false);
+            }
+            let mut object = r.substream(length - 4, CTX)?;
+            object.u16(CTX)?;
+            object.u32(CTX)?;
+            object.terminated(0, limit, CTX)?;
+            Ok(object.terminated(0, limit, CTX)? == class
+                && object.terminated(0, limit, CTX)? == prefix)
+        }
+        let p = self.position();
+        let end = self.ends.last().copied().unwrap_or(self.body_end);
+        if self.header.format != Format::Binary || at < p || at > end {
+            return false;
+        }
+        let mut r = self.input.clone();
+        r.take_bytes(at - p, CTX)
+            .and_then(|_| r.substream(end - at, CTX))
+            .and_then(|mut r| record(&mut r, class, self.limits.field_bytes))
+            .unwrap_or(false)
+    }
+    /// Move the cursor forward to absolute offset `at` inside the current frame.
+    pub(crate) fn skip_to(&mut self, at: usize) -> Result<()> {
+        let p = self.position();
+        let end = self.ends.last().copied().unwrap_or(self.body_end);
+        if at < p || at > end {
+            return Err(invalid(p));
+        }
+        self.input.take_bytes(at - p, CTX)?;
+        Ok(())
+    }
     /// Close an object released by [`Self::release_binary_frame`] where its
     /// fields ended.
     pub(crate) fn close_released_object(&mut self) -> Result<()> {

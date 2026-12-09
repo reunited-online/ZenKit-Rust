@@ -159,11 +159,16 @@ pub enum DiagnosticKind {
     /// version, and a missing end chunk ends the mesh.
     MissingChunk { id: u16 },
     /// Bytes after a complete mesh that do not form a chunk of the input (a
-    /// chunk header cut short or a chunk running past the end) were ignored.
+    /// chunk header cut short or a chunk running past the end), or bytes a
+    /// mesh chunk holds after its section (no chunk starts after the section,
+    /// and the next chunk or the end of the input is at the declared end), were
+    /// ignored.
     TrailingBytes { bytes: usize },
     /// A BINARY material record declares `declared` bytes, but its fields span
-    /// `read` bytes. The fields were read by the material schema, and the next
-    /// record or field was read after them.
+    /// `read` bytes. The fields were read by the material schema. When the
+    /// record is longer than its fields and the next material record starts at
+    /// its declared end but not after its fields, the extra bytes were skipped;
+    /// otherwise the next record or field was read after the fields.
     MaterialRecordLength { declared: usize, read: usize },
 }
 /// Lenient-mode state of one read; a strict read has `on == false`.

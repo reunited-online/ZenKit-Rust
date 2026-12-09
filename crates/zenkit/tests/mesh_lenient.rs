@@ -280,6 +280,62 @@ fn material_record_longer_than_its_fields_is_read_by_the_schema() {
     }
 }
 
+/// A material record that really holds extra bytes after its fields, its length
+/// counting them, followed by the next record: the extra bytes are skipped.
+#[test]
+fn material_record_with_extra_data_before_the_next_record_skips_it() {
+    let bytes = mrm(&[b"A", b"B"]);
+    let at = material_records(&bytes)[0];
+    let length = u32_at(&bytes, at);
+    let mut patched = bytes.clone();
+    patched.splice(
+        at + length as usize..at + length as usize,
+        [0xAB; 5].iter().copied(),
+    );
+    set_u32(&mut patched, at, length + 5);
+    set_u32(&mut patched, 2, u32_at(&bytes, 2) + 5);
+    mrm_strict_fails(&patched);
+    let parsed = MultiResolutionMesh::parse(&patched, Gothic2, lenient()).unwrap();
+    assert_eq!(parsed.value, read(&bytes));
+    assert_eq!(
+        diagnostics(&parsed),
+        [(
+            at,
+            DiagnosticKind::MaterialRecordLength {
+                declared: length as usize + 5,
+                read: length as usize,
+            }
+        )]
+    );
+}
+
+/// A mesh chunk that really holds extra bytes after its section, its length
+/// counting them, followed by the end chunk: the extra bytes are skipped and
+/// noted as trailing bytes, not as a wrong chunk length.
+#[test]
+fn mesh_chunk_with_extra_data_before_the_end_chunk_skips_it() {
+    let bytes = mrm(&[b"A"]);
+    let end = bytes.len() - 6;
+    for (extra, at_end) in [(7usize, false), (7, true)] {
+        let mut patched = bytes.clone();
+        patched.splice(end..end, std::iter::repeat_n(0xCD, extra));
+        if at_end {
+            // no end chunk: the declared end is the end of the input
+            patched.truncate(end + extra);
+        }
+        set_u32(&mut patched, 2, u32_at(&bytes, 2) + extra as u32);
+        mrm_strict_fails(&patched);
+        let parsed = MultiResolutionMesh::parse(&patched, Gothic2, lenient()).unwrap();
+        assert_eq!(parsed.value, read(&bytes));
+        let mut expected = vec![(end, DiagnosticKind::TrailingBytes { bytes: extra })];
+        if at_end {
+            expected.push((end + extra, DiagnosticKind::MissingChunk { id: 0xb1ff }));
+        }
+        assert_eq!(diagnostics(&parsed), expected);
+        assert!(parsed.is_lossy());
+    }
+}
+
 /// Models: an attachment's and a soft-skin mesh's chunk length off, in an MDM
 /// and in an MDL (hierarchy followed by the model mesh).
 #[test]
