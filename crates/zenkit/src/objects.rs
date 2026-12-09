@@ -271,6 +271,9 @@ fn canonical_alias(class: &[u8], version: u16, game: GameVersion) -> Option<u16>
         (b"oCAIHuman:oCAniCtrl_Human:zCAIPlayer", 36865, GameVersion::Gothic2)
         | (b"oCNpcTalent", 64513, GameVersion::Gothic2) => Some(0),
         (b"oCNpc:zCVob", 29697, GameVersion::Gothic2) => Some(52224),
+        // A world record has no fields of its own; its sections are read by
+        // name whatever the version, so 36865 has 64513's layout.
+        (b"oCWorld:zCWorld", 36865, GameVersion::Gothic2) => Some(64513),
         (b"zCTriggerList:zCTrigger:zCVob", 45570, GameVersion::Gothic2) => Some(5505),
         (b"zCCSCamera:zCVob", 12289, GameVersion::Gothic2) => Some(33793),
         (
@@ -1879,7 +1882,7 @@ impl<'a> Parser<'a> {
         if h.class_name == material::CLASS {
             material::check_version(h.version, game, p)?;
         } else if h.class_name == b"oCWorld:zCWorld" {
-            if h.version != 64513 {
+            if parsed_version != 64513 {
                 return Err(at(ErrorKind::Unsupported, p, "world version"));
             }
         } else if !extra && parsed_version != 0 {

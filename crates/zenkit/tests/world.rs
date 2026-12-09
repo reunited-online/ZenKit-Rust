@@ -490,3 +490,66 @@ fn geometry_selection_deduplicates_and_ownership_budgets_accumulate() {
         ErrorKind::LimitExceeded
     );
 }
+
+/// Replace the version of the world record of `bytes` in any archive format.
+fn patch_world_version(bytes: &mut [u8], format: Format, from: u16, to: u16) {
+    if format == Format::Binary {
+        let at = bytes
+            .windows(22)
+            .position(|w| w == b"world\0oCWorld:zCWorld\0")
+            .unwrap()
+            - 6;
+        assert_eq!(&bytes[at..at + 2], from.to_le_bytes());
+        bytes[at..at + 2].copy_from_slice(&to.to_le_bytes());
+    } else {
+        let old = format!("oCWorld:zCWorld {from} ");
+        let at = bytes
+            .windows(old.len())
+            .position(|w| w == old.as_bytes())
+            .unwrap();
+        let new = format!("oCWorld:zCWorld {to} ");
+        assert_eq!(new.len(), old.len());
+        bytes[at..at + new.len()].copy_from_slice(new.as_bytes());
+    }
+}
+
+#[test]
+fn gothic2_world_version_36865_reads_strictly_and_keeps_its_version() {
+    let limits = ObjectLimits::default;
+    for format in [Format::Ascii, Format::Binary, Format::BinSafe] {
+        for save in [false, true] {
+            let original = document(GameVersion::Gothic2, format, save)
+                .to_bytes(limits())
+                .unwrap();
+            let mut patched = original.clone();
+            patch_world_version(&mut patched, format, 64513, 36865);
+            let loaded =
+                ObjectArchive::from_bytes(&patched, GameVersion::Gothic2, limits()).unwrap();
+            assert_eq!(loaded.to_bytes(limits()).unwrap(), patched);
+            let mut back = patched.clone();
+            patch_world_version(&mut back, format, 36865, 64513);
+            assert_eq!(back, original);
+            let parsed = ObjectArchive::parse(
+                &patched,
+                GameVersion::Gothic2,
+                ParseOptions::new(limits()).tolerance(Tolerance::Lenient),
+            )
+            .unwrap();
+            assert!(parsed.diagnostics.is_empty());
+
+            let gothic1 = document(GameVersion::Gothic1, format, save)
+                .to_bytes(limits())
+                .unwrap();
+            let mut gothic1_patched = gothic1.clone();
+            patch_world_version(&mut gothic1_patched, format, 64513, 36865);
+            let error = ObjectArchive::from_bytes(&gothic1_patched, GameVersion::Gothic1, limits())
+                .unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Unsupported);
+            let mut other = original.clone();
+            patch_world_version(&mut other, format, 64513, 36866);
+            let error =
+                ObjectArchive::from_bytes(&other, GameVersion::Gothic2, limits()).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Unsupported);
+        }
+    }
+}

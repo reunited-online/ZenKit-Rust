@@ -1,5 +1,8 @@
 //! Complete world sections, occurrence hierarchies and navigation in the shared
 //! object arena. Geometry stays authoritative; triangulation is a derived view.
+//!
+//! World records of version 64513 are read; Gothic II worlds of version 36865
+//! have the same layout and keep their version when written back.
 // Copyright (c) 2026 skejt23 (ZenKit Rust port)
 // Copyright (c) 2021-2024 GothicKit Contributors.
 // SPDX-License-Identifier: MIT
