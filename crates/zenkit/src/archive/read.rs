@@ -754,8 +754,8 @@ impl<'a> Reader<'a> {
             ValueType::Int => Value::Int(number(scalar, scalar_p)?),
             ValueType::Byte => Value::Byte(number(scalar, scalar_p)?),
             ValueType::Word => Value::Word(number(scalar, scalar_p)?),
-            ValueType::Enum => Value::Enum(number(scalar, scalar_p)?),
-            ValueType::Bool => Value::Bool(number::<u32>(scalar, scalar_p)? != 0),
+            ValueType::Enum => Value::Enum(word32(scalar, scalar_p)?),
+            ValueType::Bool => Value::Bool(word32(scalar, scalar_p)? != 0),
             ValueType::Float => Value::Float(number(scalar, scalar_p)?),
             ValueType::Color => {
                 let a = components::<u8, 4>(payload, p)?;
@@ -933,3 +933,14 @@ macro_rules! typed { ($($method:ident,$kind:ident,$ty:ty);* $(;)?)=>{$(impl<'a> 
     pub fn $method(&mut self)->Result<$ty>{match self.read(ValueType::$kind)?.value{Value::$kind(v)=>Ok(v),_=>unreachable!("matching decoder")}}
 })*}; }
 typed! {read_string,String,Cow<'a,[u8]>;read_int,Int,i32;read_float,Float,f32;read_byte,Byte,u8;read_word,Word,u16;read_enum,Enum,u32;read_bool,Bool,bool;read_color,Color,Color;read_vec2,Vec2,Vec2;read_vec3,Vec3,Vec3;read_aabb,Aabb,Aabb;read_mat3,Mat3,Mat3;}
+
+/// An ASCII enum or bool: a 32-bit word written unsigned or, by some tools,
+/// signed (`-1` for 0xFFFFFFFF), the bits BINARY and BIN_SAFE store.
+fn word32(scalar: &[u8], offset: usize) -> Result<u32> {
+    match number::<u32>(scalar, offset) {
+        Ok(v) => Ok(v),
+        Err(e) => number::<i32>(scalar, offset)
+            .map(|v| v as u32)
+            .map_err(|_| e),
+    }
+}

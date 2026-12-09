@@ -182,6 +182,56 @@ fn independent_ascii_fields_and_aliases() {
     r.finish().unwrap();
 }
 #[test]
+fn ascii_enum_and_bool_are_32_bit_words_written_unsigned_or_signed() {
+    let read = |field: &[u8]| {
+        let mut body = field.to_vec();
+        body.push(b'\n');
+        let bytes = ascii(&body);
+        let mut r = Reader::new(&bytes, Limits::default()).unwrap();
+        let p = r.position();
+        let value = r.read(if field.starts_with(b"x=bool") {
+            ValueType::Bool
+        } else {
+            ValueType::Enum
+        });
+        if value.is_err() {
+            assert_eq!(r.position(), p);
+        }
+        value.map(|v| match v.value {
+            Value::Enum(v) => v,
+            Value::Bool(v) => u32::from(v),
+            other => panic!("{other:?}"),
+        })
+    };
+    for (spelling, value) in [
+        (&b"0"[..], 0),
+        (b"42", 42),
+        (b"4294967295", u32::MAX),
+        (b"-1", u32::MAX),
+        (b"-2", u32::MAX - 1),
+        (b"-0", 0),
+        (b"-2147483648", 1 << 31),
+    ] {
+        let mut field = b"x=enum:".to_vec();
+        field.extend_from_slice(spelling);
+        assert_eq!(read(&field).unwrap(), value, "{spelling:?}");
+        let mut field = b"x=bool:".to_vec();
+        field.extend_from_slice(spelling);
+        assert_eq!(read(&field).unwrap(), u32::from(value != 0), "{spelling:?}");
+    }
+    for spelling in [&b"-2147483649"[..], b"4294967296", b"--1", b"-", b"true"] {
+        for ty in [&b"x=enum:"[..], b"x=bool:"] {
+            let mut field = ty.to_vec();
+            field.extend_from_slice(spelling);
+            assert_eq!(
+                read(&field).unwrap_err().kind,
+                ErrorKind::InvalidData,
+                "{spelling:?}"
+            );
+        }
+    }
+}
+#[test]
 fn strict_numbers_hex_and_types_are_transactional() {
     for (body, kind) in [
         (b"x=int:42junk\n".as_slice(), ValueType::Int),

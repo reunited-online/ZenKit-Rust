@@ -553,3 +553,60 @@ fn gothic2_world_version_36865_reads_strictly_and_keeps_its_version() {
         }
     }
 }
+
+/// The worlds of version 36865 that failed deep inside their VOB tree did so at
+/// ASCII `bool` and `enum` values written signed (`-1`, `-2`).
+#[test]
+fn ascii_world_with_signed_bool_and_enum_values_reads() {
+    let limits = ObjectLimits::default;
+    let mut d = document(GameVersion::Gothic2, Format::Ascii, false);
+    let mut unpacked = zenkit::vob::Vob::new(GameVersion::Gothic2);
+    unpacked.base.packing = zenkit::vob::Packing::Unpacked;
+    unpacked.base.preset = Some(Vec::new());
+    unpacked.base.name = Some(Vec::new());
+    unpacked.base.visual_name = Some(Vec::new());
+    unpacked.base.visual = Some(Link::new(b"visual".to_vec(), None));
+    unpacked.base.ai = Some(Link::new(b"ai".to_vec(), None));
+    let vob = d.graph.insert(Object::Vob(unpacked)).unwrap();
+    let world = d.graph.roots()[0].target.unwrap();
+    let ObjectMut::World(w) = d.graph.get_mut(world).unwrap() else {
+        unreachable!()
+    };
+    let SectionData::VobTree(tree) = &mut w.sections[0].data else {
+        unreachable!()
+    };
+    tree.entries[1].object = Link::new(b"vob".to_vec(), Some(vob));
+    let mut bytes = d.to_bytes(limits()).unwrap();
+    patch_world_version(&mut bytes, Format::Ascii, 64513, 36865);
+    let replace = |bytes: &mut Vec<u8>, old: &[u8], new: &[u8]| {
+        let at = bytes.windows(old.len()).position(|w| w == old).unwrap();
+        bytes.splice(at..at + old.len(), new.iter().copied());
+    };
+    replace(&mut bytes, b"showVisual=bool:0", b"showVisual=bool:-1");
+    replace(
+        &mut bytes,
+        b"visualCamAlign=enum:0",
+        b"visualCamAlign=enum:-2",
+    );
+    for tolerance in [Tolerance::Strict, Tolerance::Lenient] {
+        let parsed = ObjectArchive::parse(
+            &bytes,
+            GameVersion::Gothic2,
+            ParseOptions::new(limits()).tolerance(tolerance),
+        )
+        .unwrap();
+        assert!(parsed.diagnostics.is_empty());
+        let graph = &parsed.value.graph;
+        let ObjectRef::World(w) = graph.get(graph.roots()[0].target.unwrap()).unwrap() else {
+            panic!()
+        };
+        let SectionData::VobTree(tree) = &w.sections[0].data else {
+            panic!()
+        };
+        let ObjectRef::Vob(v) = graph.get(tree.entries[1].object.target.unwrap()).unwrap() else {
+            panic!()
+        };
+        assert!(v.base().show_visual);
+        assert_eq!(v.base().camera_alignment.raw(), u32::MAX - 1);
+    }
+}
