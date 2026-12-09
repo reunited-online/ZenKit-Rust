@@ -247,11 +247,29 @@ impl fmt::Debug for SoftSkinMesh {
 }
 codec!(SoftSkinMesh, read_skin, write_skin, validate_skin);
 fn read_skin(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Result<SoftSkinMesh> {
+    read_skin_tolerant(r, game, b, &mut Tolerate::default())
+}
+fn read_skin_tolerant(
+    r: &mut Reader<'_>,
+    game: GameVersion,
+    b: &mut Budget,
+    t: &mut Tolerate,
+) -> Result<SoftSkinMesh> {
     let mut s = SoftSkinMesh::new(game);
     let mut seen = 0;
     loop {
-        let p = r.position();
-        let (id, mut c) = next(r, b)?;
+        let known = [0xe100, 0xb100, 0xb1ff, 0xe110];
+        let (id, mut c) = match step(r, b, t, &known, false, 0xe110)? {
+            Step::Chunk(id, c) => (id, c),
+            Step::Section(declared) => {
+                let p = r.position() - 6;
+                once(&mut seen, 2, p)?;
+                s.mesh = mrm::section_by_structure(r, game, b, t, p, declared)?;
+                continue;
+            }
+            Step::Stop => unreachable!("an incomplete read does not stop"),
+        };
+        let p = c.position() - 6;
         match id {
             0xe100 => {
                 once(&mut seen, 1, p)?;
@@ -261,7 +279,7 @@ fn read_skin(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Result<So
             }
             0xb100 => {
                 once(&mut seen, 2, p)?;
-                s.mesh = mrm::read_section(&mut c, game, b)?;
+                s.mesh = mrm::read_section(&mut c, game, b, t)?;
             }
             0xb1ff => {
                 once(&mut seen, 4, p)?;
@@ -454,7 +472,16 @@ codec!(
     write_model_mesh,
     validate_model_mesh
 );
+parse!(ModelMesh, read_model_mesh_tolerant, validate_model_mesh);
 fn read_model_mesh(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Result<ModelMesh> {
+    read_model_mesh_tolerant(r, game, b, &mut Tolerate::default())
+}
+pub(super) fn read_model_mesh_tolerant(
+    r: &mut Reader<'_>,
+    game: GameVersion,
+    b: &mut Budget,
+    t: &mut Tolerate,
+) -> Result<ModelMesh> {
     let mut m = ModelMesh::new(game);
     m.attachment_names_present = false;
     m.checksum = None;
@@ -463,8 +490,28 @@ fn read_model_mesh(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Res
     let mut names_index = 0;
     let mut follows_attachment = false;
     loop {
-        let p = r.position();
-        let (id, mut c) = next(r, b)?;
+        let known = [0xd000, 0xd010, 0xd020, 0xb100, 0xb1ff, 0xd030, 0xd040];
+        let (id, mut c) = match step(r, b, t, &known, false, 0xd040)? {
+            Step::Chunk(id, c) => (id, c),
+            Step::Section(declared) => {
+                let p = r.position() - 6;
+                let name = names
+                    .get_mut(names_index)
+                    .ok_or_else(|| at(ErrorKind::InvalidData, p))?;
+                let name = std::mem::take(name);
+                let mesh = mrm::section_by_structure(r, game, b, t, p, declared)?;
+                m.attachments.push(Attachment {
+                    name,
+                    mesh,
+                    end_marker: false,
+                });
+                names_index += 1;
+                follows_attachment = true;
+                continue;
+            }
+            Step::Stop => unreachable!("an incomplete read does not stop"),
+        };
+        let p = c.position() - 6;
         match id {
             0xd000 => {
                 once(&mut seen, 1, p)?;
@@ -495,7 +542,7 @@ fn read_model_mesh(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Res
                 let name = names
                     .get_mut(names_index)
                     .ok_or_else(|| at(ErrorKind::InvalidData, p))?;
-                let mesh = mrm::read_section(&mut c, game, b)?;
+                let mesh = mrm::read_section(&mut c, game, b, t)?;
                 m.attachments.push(Attachment {
                     name: std::mem::take(name),
                     mesh,
@@ -525,13 +572,16 @@ fn read_model_mesh(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Res
                 }
                 m.meshes = b.array(n, Some(r.position()))?;
                 for _ in 0..n {
-                    m.meshes.push(read_skin(r, game, b)?);
+                    m.meshes.push(read_skin_tolerant(r, game, b, t)?);
                 }
             }
             0xd040 => {
                 end(&c)?;
-                if seen & 1 == 0 || names_index != names.len() {
+                if names_index != names.len() || (seen & 1 == 0 && !t.on) {
                     return Err(at(ErrorKind::InvalidData, p));
+                }
+                if seen & 1 == 0 {
+                    t.note(p, DiagnosticKind::MissingChunk { id: 0xd000 });
                 }
                 return Ok(m);
             }
@@ -635,10 +685,19 @@ impl fmt::Debug for Model {
     }
 }
 codec!(Model, read_model, write_model, validate_model);
+parse!(Model, read_model_tolerant, validate_model);
 fn read_model(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Result<Model> {
+    read_model_tolerant(r, game, b, &mut Tolerate::default())
+}
+pub(super) fn read_model_tolerant(
+    r: &mut Reader<'_>,
+    game: GameVersion,
+    b: &mut Budget,
+    t: &mut Tolerate,
+) -> Result<Model> {
     Ok(Model {
         hierarchy: read_hierarchy(r, b)?,
-        mesh: read_model_mesh(r, game, b)?,
+        mesh: read_model_mesh_tolerant(r, game, b, t)?,
     })
 }
 fn validate_model(m: &Model, b: &mut Budget) -> Result<()> {

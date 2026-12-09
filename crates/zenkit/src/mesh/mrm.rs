@@ -180,30 +180,82 @@ impl MultiResolutionMesh {
     }
 }
 codec!(MultiResolutionMesh, read, write, validate);
+parse!(MultiResolutionMesh, read_tolerant, validate);
 pub(super) fn read(
     r: &mut Reader<'_>,
     game: GameVersion,
     b: &mut Budget,
 ) -> Result<MultiResolutionMesh> {
+    read_tolerant(r, game, b, &mut Tolerate::default())
+}
+pub(super) fn read_tolerant(
+    r: &mut Reader<'_>,
+    game: GameVersion,
+    b: &mut Budget,
+    t: &mut Tolerate,
+) -> Result<MultiResolutionMesh> {
     let mut mesh = None;
     loop {
-        let p = r.position();
-        let (id, mut c) = next(r, b)?;
+        let (id, mut c) = match step(r, b, t, &[0xb100, 0xb1ff], mesh.is_some(), 0xb1ff)? {
+            Step::Chunk(id, c) => (id, c),
+            Step::Section(declared) => {
+                let p = r.position() - 6;
+                if mesh.is_some() {
+                    return Err(at(ErrorKind::InvalidData, p));
+                }
+                mesh = Some(section_by_structure(r, game, b, t, p, declared)?);
+                continue;
+            }
+            Step::Stop => return Ok(mesh.expect("complete mesh")),
+        };
+        let p = c.position() - 6;
         match id {
             0xb100 => {
                 if mesh.is_some() {
                     return Err(at(ErrorKind::InvalidData, p));
                 }
-                mesh = Some(read_section(&mut c, game, b)?);
+                mesh = Some(read_section(&mut c, game, b, t)?);
             }
             0xb1ff => {
                 end(&c)?;
-                return mesh.ok_or_else(|| at(ErrorKind::InvalidData, p));
+                return match mesh {
+                    Some(mesh) => Ok(mesh),
+                    None if t.on => {
+                        t.note(p, DiagnosticKind::MissingChunk { id: 0xb100 });
+                        Ok(MultiResolutionMesh::new(game))
+                    }
+                    None => Err(at(ErrorKind::InvalidData, p)),
+                };
             }
             _ => return Err(at(ErrorKind::Unsupported, p)),
         }
         end(&c)?;
     }
+}
+/// Lenient mode: read a mesh section after its chunk header at `header`, by the
+/// section's own structure, and note a declared length that differs from it.
+pub(crate) fn section_by_structure(
+    r: &mut Reader<'_>,
+    game: GameVersion,
+    b: &mut Budget,
+    t: &mut Tolerate,
+    header: usize,
+    declared: u32,
+) -> Result<MultiResolutionMesh> {
+    let start = r.position();
+    let mesh = read_section(r, game, b, t)?;
+    let read = r.position() - start;
+    if read != declared as usize {
+        t.note(
+            header,
+            DiagnosticKind::ChunkLength {
+                id: 0xb100,
+                declared,
+                read,
+            },
+        );
+    }
+    Ok(mesh)
 }
 fn region(r: &mut Reader<'_>) -> Result<Region> {
     Ok(Region {
@@ -233,6 +285,7 @@ pub(crate) fn read_section(
     r: &mut Reader<'_>,
     game: GameVersion,
     b: &mut Budget,
+    t: &mut Tolerate,
 ) -> Result<MultiResolutionMesh> {
     let p = r.position();
     let version = MrmVersion::from_raw(r.u16(CTX)?)
@@ -254,7 +307,7 @@ pub(crate) fn read_section(
         }
         maps.push(m);
     }
-    let (mats, _) = materials(r, game, Some(count), b)?;
+    let (mats, _) = materials(r, game, Some(count), b, t)?;
     let alpha_test = if game == GameVersion::Gothic2 {
         Some(r.u8(CTX)?)
     } else {

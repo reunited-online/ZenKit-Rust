@@ -612,6 +612,29 @@ impl<'a> Reader<'a> {
         self.ends.pop();
         Ok(true)
     }
+    /// Let the fields of the current BINARY object run past its declared length,
+    /// up to the end of the enclosing object or body, and return the declared
+    /// end. Close the object with [`Self::close_released_object`].
+    pub(crate) fn release_binary_frame(&mut self) -> Result<usize> {
+        let depth = self.ends.len();
+        if self.header.format != Format::Binary || depth == 0 {
+            return Err(invalid(self.position()));
+        }
+        let outer = if depth >= 2 {
+            self.ends[depth - 2]
+        } else {
+            self.body_end
+        };
+        Ok(std::mem::replace(&mut self.ends[depth - 1], outer))
+    }
+    /// Close an object released by [`Self::release_binary_frame`] where its
+    /// fields ended.
+    pub(crate) fn close_released_object(&mut self) -> Result<()> {
+        self.ends
+            .pop()
+            .map(|_| ())
+            .ok_or_else(|| invalid(self.position()))
+    }
     /// Read one field, preserving its name where the encoding stores one.
     /// `Raw(n)`/`RawFloat(n)` require at least n bytes/floats in tagged formats
     /// and return the complete payload. BINARY consumes exactly n. Typed fixed

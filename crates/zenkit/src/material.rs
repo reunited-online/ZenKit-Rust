@@ -615,6 +615,8 @@ impl fmt::Debug for MaterialRecord {
             .finish()
     }
 }
+/// A BINARY record's offset, declared length and read length.
+pub(crate) type LengthMismatch = (usize, usize, usize);
 impl MaterialRecord {
     /// Read one streaming wrapper. On error this consumes partial archive state;
     /// discard the reader after failure. `max_copied_bytes` bounds this record;
@@ -625,7 +627,17 @@ impl MaterialRecord {
         game: GameVersion,
         max_copied_bytes: usize,
     ) -> Result<Self> {
-        Self::read_impl(reader, Some(game), max_copied_bytes)
+        Self::read_impl(reader, Some(game), max_copied_bytes, false).map(|(record, _)| record)
+    }
+    /// Like [`Self::read`], but a BINARY record's fields are read by the material
+    /// schema whatever length the record declares. Returns the record's offset,
+    /// declared length and read length when the two lengths differ.
+    pub(crate) fn read_by_schema(
+        reader: &mut archive::Reader<'_>,
+        game: GameVersion,
+        max_copied_bytes: usize,
+    ) -> Result<(Self, Option<LengthMismatch>)> {
+        Self::read_impl(reader, Some(game), max_copied_bytes, true)
     }
     /// Read one wrapper, selecting the game from its material definition version.
     /// G1 `0x4400` and G2 `0x6002`/`0x9c03` are supported in all encodings.
@@ -637,13 +649,14 @@ impl MaterialRecord {
     /// Limits, prefix/name retention and consuming-on-error behavior match
     /// [`Self::read`]. Discard the archive reader after any error.
     pub fn read_auto(reader: &mut archive::Reader<'_>, max_copied_bytes: usize) -> Result<Self> {
-        Self::read_impl(reader, None, max_copied_bytes)
+        Self::read_impl(reader, None, max_copied_bytes, false).map(|(record, _)| record)
     }
     fn read_impl(
         reader: &mut archive::Reader<'_>,
         game: Option<GameVersion>,
         max_copied_bytes: usize,
-    ) -> Result<Self> {
+        by_schema: bool,
+    ) -> Result<(Self, Option<LengthMismatch>)> {
         let mut total = 0;
         let p = reader.position();
         let entry = reader.read(archive::ValueType::String)?;
@@ -678,21 +691,34 @@ impl MaterialRecord {
             },
         };
         let object_name = copy(h.object_name, &mut total, max_copied_bytes, p)?;
+        let declared_end = if by_schema && reader.header().format == archive::Format::Binary {
+            Some(reader.release_binary_frame()?)
+        } else {
+            None
+        };
         let material =
             Material::read_fields(reader, game, h.version, &mut total, max_copied_bytes)?;
-        if !reader.end_object()? {
-            return Err(at(
-                ErrorKind::Unsupported,
-                reader.position(),
-                "extra material payload",
-            ));
-        }
-        Ok(Self {
+        let mismatch = if let Some(declared_end) = declared_end {
+            reader.close_released_object()?;
+            let read_end = reader.position();
+            (read_end != declared_end).then(|| (p, declared_end - p, read_end - p))
+        } else {
+            if !reader.end_object()? {
+                return Err(at(
+                    ErrorKind::Unsupported,
+                    reader.position(),
+                    "extra material payload",
+                ));
+            }
+            None
+        };
+        let record = Self {
             prefix,
             prefix_field_name,
             object_name,
             material,
-        })
+        };
+        Ok((record, mismatch))
     }
     /// Write one streaming wrapper. On error this may append partial output;
     /// discard the writer after failure. BINARY has no field names; converting a

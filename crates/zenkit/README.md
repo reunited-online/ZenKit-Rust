@@ -9,7 +9,7 @@ Tested on Windows x64 with Rust 1.99.0.
 | Byte I/O and math records | `io`, `values` | Read and write |
 | ASCII, BINARY and BIN_SAFE archives and object graphs | `archive`, `objects` | Read and write supported classes; unknown classes/versions are rejected |
 | Materials, fonts and TEX textures | `material`, `font`, `texture` | Read and write; texture conversion and DDS export; no mip or palette generation |
-| Meshes and models | `mesh` | Read and write; embedded material writers emit BINARY archives only |
+| Meshes and models | `mesh` | Read and write; embedded material writers emit BINARY archives only; MRM, MDM and MDL also read leniently (broken chunk and record lengths, unknown chunks) |
 | MAN animations and MMB morphs | `animation`, `morph` | Read only |
 | MDS source and MSB model scripts | `model_script` | Read only; no compiler; some MSB chunks are unsupported |
 | Cutscenes, VOBs, worlds and waypoint graphs | `cutscene`, `vob`, `world` | Read and write supported schemas |

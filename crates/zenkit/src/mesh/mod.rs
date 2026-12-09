@@ -4,6 +4,9 @@
 //! versions and finite resource limits; geometry and float bits are not normalized.
 //! Unknown chunks and surplus known payloads return Unsupported, except for the
 //! explicitly retained opaque MSH material-chunk suffix and MRM backing data.
+//! `parse` with [`Tolerance::Lenient`] reads MRM, MDM and MDL documents whose
+//! chunk or material record lengths are wrong or that hold unknown chunks, and
+//! reports each tolerated fault as a [`Diagnostic`].
 //! MSH stores G2's raw alpha-test byte separately from its opaque material suffix.
 //! New G2 meshes enable testing; older inputs without the byte remain byte-exact
 //! on rewrite and use an effective enabled default. G1 has no alpha-test byte.
@@ -85,6 +88,116 @@ fn u32n(n: usize) -> Result<u32> {
 fn u16n(n: usize) -> Result<u16> {
     u16::try_from(n).map_err(|_| bad(ErrorKind::LimitExceeded))
 }
+pub use crate::objects::Tolerance;
+
+/// Options of the `parse` readers of [`MultiResolutionMesh`], [`ModelMesh`] and
+/// [`Model`].
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ParseOptions {
+    pub limits: Limits,
+    pub tolerance: Tolerance,
+}
+impl ParseOptions {
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            tolerance: Tolerance::Strict,
+        }
+    }
+    pub fn tolerance(self, tolerance: Tolerance) -> Self {
+        Self { tolerance, ..self }
+    }
+}
+impl From<Limits> for ParseOptions {
+    fn from(limits: Limits) -> Self {
+        Self::new(limits)
+    }
+}
+/// A parsed mesh or model with the faults a lenient parse tolerated to read it.
+#[derive(Debug)]
+pub struct Parsed<T> {
+    pub value: T,
+    /// Tolerated faults, in input order. Always empty for a strict parse.
+    pub diagnostics: Vec<Diagnostic>,
+}
+impl<T> Parsed<T> {
+    /// Whether input data is missing from the value: an unknown chunk or
+    /// trailing bytes were skipped, or a required chunk was absent.
+    pub fn is_lossy(&self) -> bool {
+        self.diagnostics.iter().any(|d| {
+            matches!(
+                d.kind,
+                DiagnosticKind::UnknownChunk { .. }
+                    | DiagnosticKind::TrailingBytes { .. }
+                    | DiagnosticKind::MissingChunk { .. }
+            )
+        })
+    }
+}
+/// One fault a lenient parse tolerated.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// Input offset of the chunk header, the trailing bytes or the material
+    /// record; for a missing chunk, where it was expected.
+    pub offset: usize,
+    pub kind: DiagnosticKind,
+}
+/// What a lenient parse tolerated.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagnosticKind {
+    /// A mesh chunk (`0xB100`) declares a body of `declared` bytes, but the mesh
+    /// section it holds spans `read` bytes. The section was read whole by its own
+    /// structure and reading continued after it.
+    ChunkLength { id: u16, declared: u32, read: usize },
+    /// A chunk with an id this reader does not know was skipped by its length.
+    UnknownChunk { id: u16 },
+    /// The input ended without this chunk. Without a mesh chunk an MRM reads as
+    /// an empty mesh, a model mesh without a header chunk keeps the default
+    /// version, and a missing end chunk ends the mesh.
+    MissingChunk { id: u16 },
+    /// Bytes after a complete mesh that do not form a chunk of the input (a
+    /// chunk header cut short or a chunk running past the end) were ignored.
+    TrailingBytes { bytes: usize },
+    /// A BINARY material record declares `declared` bytes, but its fields span
+    /// `read` bytes. The fields were read by the material schema, and the next
+    /// record or field was read after them.
+    MaterialRecordLength { declared: usize, read: usize },
+}
+/// Lenient-mode state of one read; a strict read has `on == false`.
+#[derive(Default)]
+pub(crate) struct Tolerate {
+    pub(crate) on: bool,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+}
+impl Tolerate {
+    pub(crate) fn note(&mut self, offset: usize, kind: DiagnosticKind) {
+        if crate::logging::enabled(crate::logging::Level::Debug) {
+            crate::logging::emit(
+                crate::logging::Level::Debug,
+                "zenkit::mesh",
+                format_args!("lenient mesh parse at byte {offset}: {kind:?}"),
+            );
+        }
+        self.diagnostics.push(Diagnostic { offset, kind });
+    }
+    fn finish(self) -> Vec<Diagnostic> {
+        if !self.diagnostics.is_empty() {
+            crate::logging::emit(
+                crate::logging::Level::Warn,
+                "zenkit::mesh",
+                format_args!(
+                    "lenient mesh parse tolerated {} fault(s)",
+                    self.diagnostics.len()
+                ),
+            );
+        }
+        self.diagnostics
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// Maximum complete input/output and each bounded serialization scratch buffer.
@@ -257,6 +370,69 @@ fn next<'a>(r: &mut Reader<'a>, b: &mut Budget) -> Result<(u16, Reader<'a>)> {
     b.chunks += 1;
     Ok((id, body))
 }
+/// The next chunk of a chunk sequence; see [`step`].
+pub(crate) enum Step<'a> {
+    /// A chunk whose body lies within the input.
+    Chunk(u16, Reader<'a>),
+    /// Lenient mode: a mesh section chunk (`0xB100`) with its declared body
+    /// length. The header is consumed; the body is read by its own structure.
+    Section(u32),
+    /// Lenient mode: nothing more is read; the reason was noted.
+    Stop,
+}
+/// Read the next chunk. A strict read is [`next`]. A lenient read returns a mesh
+/// section undelimited when `known` holds `0xB100`, skips chunks whose id is not
+/// in `known` (if they lie within the input), and, once `complete`, ends at the
+/// end of input (a missing `end_id`) or at bytes that do not form a chunk.
+pub(crate) fn step<'a>(
+    r: &mut Reader<'a>,
+    b: &mut Budget,
+    t: &mut Tolerate,
+    known: &[u16],
+    complete: bool,
+    end_id: u16,
+) -> Result<Step<'a>> {
+    if !t.on {
+        let (id, c) = next(r, b)?;
+        return Ok(Step::Chunk(id, c));
+    }
+    loop {
+        let p = r.position();
+        if complete {
+            if r.remaining() == 0 {
+                t.note(p, DiagnosticKind::MissingChunk { id: end_id });
+                return Ok(Step::Stop);
+            }
+            let mut probe = r.clone();
+            let fits = probe.u16(CTX).is_ok()
+                && probe
+                    .u32(CTX)
+                    .is_ok_and(|n| n as usize <= probe.remaining());
+            if !fits {
+                let bytes = r.remaining();
+                r.take_bytes(bytes, CTX)?;
+                t.note(p, DiagnosticKind::TrailingBytes { bytes });
+                return Ok(Step::Stop);
+            }
+        }
+        let mut probe = r.clone();
+        let id = probe.u16(CTX)?;
+        if id == 0xb100 && known.contains(&id) {
+            if b.chunks >= b.limits.chunks {
+                return Err(at(ErrorKind::LimitExceeded, p));
+            }
+            let declared = probe.u32(CTX)?;
+            b.chunks += 1;
+            *r = probe;
+            return Ok(Step::Section(declared));
+        }
+        let (id, c) = next(r, b)?;
+        if known.contains(&id) {
+            return Ok(Step::Chunk(id, c));
+        }
+        t.note(p, DiagnosticKind::UnknownChunk { id });
+    }
+}
 fn end(r: &Reader<'_>) -> Result<()> {
     if r.remaining() != 0 {
         Err(at(ErrorKind::Unsupported, r.position()))
@@ -386,6 +562,7 @@ fn materials(
     game: GameVersion,
     count: Option<usize>,
     b: &mut Budget,
+    t: &mut Tolerate,
 ) -> Result<(Materials, Option<std::ops::Range<usize>>)> {
     let start = r.position();
     let space = b
@@ -433,7 +610,19 @@ fn materials(
     }
     let mut records = b.array(count, Some(ar.position()))?;
     for _ in 0..count {
-        let record = MaterialRecord::read(&mut ar, game, b.limits.owned_bytes - b.owned)?;
+        let max = b.limits.owned_bytes - b.owned;
+        let record = if t.on {
+            let (record, mismatch) = MaterialRecord::read_by_schema(&mut ar, game, max)?;
+            if let Some((offset, declared, read)) = mismatch {
+                t.note(
+                    offset,
+                    DiagnosticKind::MaterialRecordLength { declared, read },
+                );
+            }
+            record
+        } else {
+            MaterialRecord::read(&mut ar, game, max)?
+        };
         own_record(&record, b)?;
         records.push(record);
     }
@@ -534,3 +723,58 @@ macro_rules! codec {
     };
 }
 use codec;
+macro_rules! parse {
+    ($ty:ty,$read:path,$validate:path) => {
+        impl $ty {
+            /// Parse a complete document with explicit options. A strict parse
+            /// equals `from_bytes` and returns no diagnostics.
+            ///
+            /// A lenient parse reads inputs whose framing is broken and returns one
+            /// [`Diagnostic`] per tolerated fault ([`DiagnosticKind`]):
+            ///
+            /// - A mesh section is read by its own structure (its content size,
+            ///   counts and material archive), whatever its chunk length declares,
+            ///   and reading continues where the section ends.
+            /// - A BINARY material record is read by the material schema, whatever
+            ///   length the record declares.
+            /// - A chunk with an unknown id is skipped by its declared length.
+            /// - After a complete mesh, the end of input or bytes that do not form
+            ///   a chunk end the mesh. An MRM without a mesh chunk reads as an empty
+            ///   mesh; a model mesh without its header chunk keeps the default
+            ///   version.
+            ///
+            /// Malformed sections, records and other chunks still fail as in a
+            /// strict parse, and the value is validated as by `from_bytes`.
+            /// [`Parsed::is_lossy`] reports a value that lacks input data.
+            pub fn parse(
+                bytes: &[u8],
+                game: GameVersion,
+                options: ParseOptions,
+            ) -> Result<Parsed<Self>> {
+                let limits = options.limits;
+                if bytes.len() > limits.bytes {
+                    return Err(at(ErrorKind::LimitExceeded, 0));
+                }
+                let mut t = Tolerate {
+                    on: options.tolerance == Tolerance::Lenient,
+                    diagnostics: Vec::new(),
+                };
+                let mut r = Reader::new(bytes);
+                let mut b = Budget::with_space(limits, archive::AddressSpace::from_reader(&r));
+                let value = $read(&mut r, game, &mut b, &mut t)?;
+                if t.on && r.remaining() != 0 {
+                    let (offset, bytes) = (r.position(), r.remaining());
+                    t.note(offset, DiagnosticKind::TrailingBytes { bytes });
+                } else {
+                    end(&r)?;
+                }
+                $validate(&value, &mut Budget::new(limits))?;
+                Ok(Parsed {
+                    value,
+                    diagnostics: t.finish(),
+                })
+            }
+        }
+    };
+}
+use parse;

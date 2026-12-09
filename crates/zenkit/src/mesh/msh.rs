@@ -378,7 +378,8 @@ pub(crate) fn read(
             }
             0xb020 => {
                 once(&mut seen, 4, p)?;
-                let (materials, table) = materials(&mut c, game, None, b)?;
+                let (materials, table) =
+                    materials(&mut c, game, None, b, &mut Tolerate::default())?;
                 m.materials = materials;
                 let at_table = table.is_some_and(|range| range.contains(&c.position()));
                 m.alpha_test = if game == GameVersion::Gothic2 && c.remaining() != 0 && !at_table {

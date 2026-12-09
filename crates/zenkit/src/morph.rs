@@ -150,7 +150,12 @@ fn read(r: &mut Reader<'_>, game: GameVersion, b: &mut Budget) -> Result<MorphMe
             }
             0xb100 => {
                 once(&mut seen, 4, p)?;
-                m.mesh = crate::mesh::mrm::read_section(&mut c, game, b)?;
+                m.mesh = crate::mesh::mrm::read_section(
+                    &mut c,
+                    game,
+                    b,
+                    &mut crate::mesh::Tolerate::default(),
+                )?;
             }
             0xb1ff => {
                 once(&mut seen, 8, p)?;
