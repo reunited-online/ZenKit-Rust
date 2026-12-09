@@ -87,8 +87,8 @@ impl Limits {
     ///
     /// The defaults of the crate's limits suit single files and reject whole
     /// installations (a world or an archive of several hundred MiB). Each
-    /// `Limits` type of the crate and [`vfs::WriteOptions`] has a
-    /// `for_installs` preset. Each value is the next power of two at or above
+    /// `Limits` type of the crate, [`daedalus::DecodeLimits`] and
+    /// [`vfs::WriteOptions`] have a `for_installs` preset. Each value is the next power of two at or above
     /// twice the largest use measured over Gothic I, Gothic II with Night of
     /// the Raven and six mods: every file of each installation that the crate
     /// reads with unbounded limits, each archive mounted, written back, and

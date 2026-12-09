@@ -172,6 +172,16 @@ impl Default for DecodeLimits {
         }
     }
 }
+impl DecodeLimits {
+    /// A preset for decoding the compiled scripts of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 568_561, 3.69x
+            instructions: 1 << 21,
+        }
+    }
+}
 
 impl Script {
     /// Decode at an arbitrary byte offset without proving it is an instruction

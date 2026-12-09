@@ -113,6 +113,13 @@ fn preset_fields_no_measured_file_used_keep_their_defaults() {
 }
 
 #[test]
+fn decode_preset_is_finite_and_below_the_default() {
+    let preset = daedalus::DecodeLimits::for_installs().instructions;
+    assert_eq!(preset, 1 << 21);
+    assert!(preset < daedalus::DecodeLimits::default().instructions);
+}
+
+#[test]
 fn preset_values_beyond_usize_clamp() {
     let vfs = Limits::for_installs();
     let output = WriteOptions::for_installs().output_bytes;
