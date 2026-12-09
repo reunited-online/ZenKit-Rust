@@ -616,7 +616,9 @@ impl fmt::Debug for MaterialRecord {
     }
 }
 /// A BINARY record's offset, declared length and read length.
-pub(crate) type LengthMismatch = (usize, usize, usize);
+/// A BINARY record whose declared length differs from its fields: its offset,
+/// declared length and read length, and whether the bytes between were skipped.
+pub(crate) type LengthMismatch = (usize, usize, usize, bool);
 impl MaterialRecord {
     /// Read one streaming wrapper. On error this consumes partial archive state;
     /// discard the reader after failure. `max_copied_bytes` bounds this record;
@@ -704,14 +706,15 @@ impl MaterialRecord {
             // A record longer than its fields holds extra data when the next
             // record starts at its declared end and not where its fields end;
             // skip it. Otherwise the declared length is wrong and the next
-            // record or field follows the fields.
-            if declared_end > read_end
+            // record or field follows the fields. The last record of a list
+            // has no next record at its declared end, so it is never skipped.
+            let skipped = declared_end > read_end
                 && !reader.binary_record_at(read_end, CLASS)
-                && reader.binary_record_at(declared_end, CLASS)
-            {
+                && reader.binary_record_at(declared_end, CLASS);
+            if skipped {
                 reader.skip_to(declared_end)?;
             }
-            (read_end != declared_end).then(|| (p, declared_end - p, read_end - p))
+            (read_end != declared_end).then(|| (p, declared_end - p, read_end - p, skipped))
         } else {
             if !reader.end_object()? {
                 return Err(at(

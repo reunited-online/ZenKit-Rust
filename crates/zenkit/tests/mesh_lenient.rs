@@ -300,12 +300,69 @@ fn material_record_with_extra_data_before_the_next_record_skips_it() {
     assert_eq!(
         diagnostics(&parsed),
         [(
+            at + length as usize,
+            DiagnosticKind::TrailingBytes { bytes: 5 }
+        )]
+    );
+    assert!(parsed.is_lossy());
+}
+
+/// A record whose declared length runs over the next record to the start of
+/// the one after: a record starts where its fields end, so the declared length
+/// is wrong and nothing is skipped.
+#[test]
+fn material_record_declaring_the_next_record_too_is_read_by_the_schema() {
+    let bytes = mrm(&[b"A", b"A", b"A"]);
+    let records = material_records(&bytes);
+    assert_eq!(records.len(), 3);
+    let (at, length) = (records[0], u32_at(&bytes, records[0]));
+    // the third record's name field ("A\0") precedes its object
+    let declared = (records[2] - 2 - at) as u32;
+    let mut patched = bytes.clone();
+    set_u32(&mut patched, at, declared);
+    mrm_strict_fails(&patched);
+    let parsed = MultiResolutionMesh::parse(&patched, Gothic2, lenient()).unwrap();
+    assert_eq!(parsed.value, read(&bytes));
+    assert_eq!(
+        diagnostics(&parsed),
+        [(
             at,
             DiagnosticKind::MaterialRecordLength {
-                declared: length as usize + 5,
+                declared: declared as usize,
                 read: length as usize,
             }
         )]
+    );
+    assert!(!parsed.is_lossy());
+}
+
+/// A mesh chunk that declares more than its section, its declared end inside
+/// bytes that are no chunk: the declared length is wrong, the section is read
+/// by its structure, and the bytes after it are trailing bytes.
+#[test]
+fn mesh_chunk_declared_end_inside_garbage_is_read_by_its_structure() {
+    let bytes = mrm(&[b"A"]);
+    let body = u32_at(&bytes, 2);
+    let end = bytes.len() - 6;
+    let mut patched = bytes[..end].to_vec();
+    patched.extend([0xEE; 10]);
+    set_u32(&mut patched, 2, body + 4);
+    mrm_strict_fails(&patched);
+    let parsed = MultiResolutionMesh::parse(&patched, Gothic2, lenient()).unwrap();
+    assert_eq!(parsed.value, read(&bytes));
+    assert_eq!(
+        diagnostics(&parsed),
+        [
+            (
+                0,
+                DiagnosticKind::ChunkLength {
+                    id: 0xb100,
+                    declared: body + 4,
+                    read: body as usize,
+                }
+            ),
+            (end, DiagnosticKind::TrailingBytes { bytes: 10 }),
+        ]
     );
 }
 

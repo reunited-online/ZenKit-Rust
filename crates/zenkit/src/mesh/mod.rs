@@ -158,17 +158,19 @@ pub enum DiagnosticKind {
     /// an empty mesh, a model mesh without a header chunk keeps the default
     /// version, and a missing end chunk ends the mesh.
     MissingChunk { id: u16 },
-    /// Bytes after a complete mesh that do not form a chunk of the input (a
-    /// chunk header cut short or a chunk running past the end), or bytes a
-    /// mesh chunk holds after its section (no chunk starts after the section,
-    /// and the next chunk or the end of the input is at the declared end), were
-    /// ignored.
+    /// Bytes were skipped: after a complete mesh, bytes that do not form a
+    /// chunk of the input (a chunk header cut short or a chunk running past
+    /// the end); bytes a mesh chunk holds after its section (no chunk starts
+    /// after the section, and the next chunk or the end of the input is at the
+    /// declared end); or bytes a BINARY material record holds after its fields
+    /// (the next material record starts at the record's declared end, not
+    /// after its fields).
     TrailingBytes { bytes: usize },
     /// A BINARY material record declares `declared` bytes, but its fields span
-    /// `read` bytes. The fields were read by the material schema. When the
-    /// record is longer than its fields and the next material record starts at
-    /// its declared end but not after its fields, the extra bytes were skipped;
-    /// otherwise the next record or field was read after the fields.
+    /// `read` bytes. The fields were read by the material schema and the next
+    /// record or field was read after them. (A record whose extra bytes were
+    /// skipped is reported as [`DiagnosticKind::TrailingBytes`] instead; the
+    /// last record of a list is never skipped.)
     MaterialRecordLength { declared: usize, read: usize },
 }
 /// Lenient-mode state of one read; a strict read has `on == false`.
@@ -642,11 +644,18 @@ fn materials(
         let max = b.limits.owned_bytes - b.owned;
         let record = if t.on {
             let (record, mismatch) = MaterialRecord::read_by_schema(&mut ar, game, max)?;
-            if let Some((offset, declared, read)) = mismatch {
-                t.note(
+            match mismatch {
+                Some((offset, declared, read, true)) => t.note(
+                    offset + read,
+                    DiagnosticKind::TrailingBytes {
+                        bytes: declared - read,
+                    },
+                ),
+                Some((offset, declared, read, false)) => t.note(
                     offset,
                     DiagnosticKind::MaterialRecordLength { declared, read },
-                );
+                ),
+                None => {}
             }
             record
         } else {
@@ -763,9 +772,16 @@ macro_rules! parse {
             ///
             /// - A mesh section is read by its own structure (its content size,
             ///   counts and material archive), whatever its chunk length declares,
-            ///   and reading continues where the section ends.
+            ///   and reading continues where the section ends, except when the
+            ///   chunk declares more, no known chunk starts after the section and
+            ///   the declared end is a known chunk or the end of input: then the
+            ///   bytes up to the declared end are skipped.
             /// - A BINARY material record is read by the material schema, whatever
-            ///   length the record declares.
+            ///   length the record declares, and the next one is read after its
+            ///   fields, except when the record declares more and the next record
+            ///   starts at its declared end but not after its fields: then the
+            ///   bytes up to the declared end are skipped. The last record of a
+            ///   list is never skipped.
             /// - A chunk with an unknown id is skipped by its declared length.
             /// - After a complete mesh, the end of input or bytes that do not form
             ///   a chunk end the mesh. An MRM without a mesh chunk reads as an empty
