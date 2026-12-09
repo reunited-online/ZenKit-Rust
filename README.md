@@ -61,5 +61,5 @@ cargo doc --workspace --no-deps --locked
 Synthetic test fixtures live under `crates/zenkit/tests/fixtures/`.
 Original game data and derived payloads are not included.
 
-GitHub Actions runs these checks on Windows x64, including documentation generation
-with warnings denied.
+GitHub Actions runs these checks on Windows x64 and Linux x64, including
+documentation generation with warnings denied.
