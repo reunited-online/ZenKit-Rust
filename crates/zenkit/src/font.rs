@@ -66,6 +66,21 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for the fonts of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 4387, 3.73x
+            bytes: 1 << 14,
+            // measured 256, 2.00x
+            glyphs: 512,
+            // measured 24, 2.67x
+            name_bytes: 64,
+        }
+    }
+}
 fn line<'a>(r: &mut Reader<'a>, limit: usize) -> Result<&'a [u8]> {
     let p = r.position();
     let bytes = r.line(LineEnding::Lf, limit.saturating_add(1), CTX)?;

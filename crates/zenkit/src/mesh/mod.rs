@@ -238,6 +238,30 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for the meshes and models of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 3_752_859, 2.24x
+            bytes: 1 << 23,
+            // measured 7_278_828, 2.30x
+            owned_bytes: 1 << 24,
+            // measured 453_549, 2.31x
+            elements: 1 << 20,
+            // measured 109, 2.35x
+            chunks: 256,
+            // measured 98, 2.61x
+            string_bytes: 256,
+            // measured 3, 2.67x
+            obb_depth: 8,
+            // texture and material tables: not used by the measured files,
+            // the defaults
+            ..Self::default()
+        }
+    }
+}
 #[derive(Clone, Copy)]
 pub(crate) struct Budget<'a> {
     pub(crate) limits: Limits,

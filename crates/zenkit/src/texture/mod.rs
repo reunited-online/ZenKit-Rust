@@ -181,6 +181,25 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for the textures of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 11_184_836, 3.00x
+            bytes: 1 << 25,
+            // measured 4096, 2.00x
+            dimension: 8192,
+            // measured 10, 3.20x
+            mipmaps: 32,
+            // measured 67_108_864 (one decoded 4096x4096 mip), 2.00x
+            rgba_bytes: 1 << 27,
+            // conversion_bytes: not measured, the default
+            ..Self::default()
+        }
+    }
+}
 fn dimensions(meta: Metadata, limits: Limits) -> Result<()> {
     if meta.width == 0 || meta.height == 0 {
         return Err(bad(ErrorKind::InvalidData));

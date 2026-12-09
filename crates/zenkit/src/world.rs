@@ -37,6 +37,47 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for the worlds of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            geometry: mesh::Limits {
+                // measured 138_636_175, 3.87x
+                bytes: 1 << 29,
+                // measured 180_540_510, 2.97x
+                owned_bytes: 1 << 29,
+                // measured 9_702_821, 3.46x
+                elements: 1 << 25,
+                // measured 14, 2.29x
+                chunks: 32,
+                // measured 144, 3.56x
+                string_bytes: 512,
+                // measured 1, 2.00x
+                obb_depth: 2,
+                texture: crate::texture::Limits {
+                    // measured 131_108 (a lightmap), 4.00x (3.999x)
+                    bytes: 1 << 19,
+                    // measured 256, 2.00x
+                    dimension: 512,
+                    // measured 1, 2.00x
+                    mipmaps: 2,
+                    // rgba_bytes and conversion_bytes: not measured, the defaults
+                    ..Default::default()
+                },
+                // material tables: not used by the measured worlds, the defaults
+                ..Default::default()
+            },
+            // measured 4, 2.00x
+            sections: 8,
+            // measured 97, 2.64x
+            hierarchy_depth: 256,
+            // measured 21, 3.05x
+            bsp_depth: 64,
+        }
+    }
+}
 /// Anonymous section framing is independent of object identity. Empty or `%`
 /// class labels, version and index are preserved exactly on serialization.
 /// Empty class labels require BINARY output; explicitly replace them with `%`

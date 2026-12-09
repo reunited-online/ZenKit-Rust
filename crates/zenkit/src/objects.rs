@@ -978,6 +978,27 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for the object archives (worlds) of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            archive: archive::Limits::for_installs(),
+            // measured 93_444, 2.81x
+            nodes: 1 << 18,
+            // measured 1, 2.00x
+            roots: 2,
+            // measured 246_553, 2.13x
+            links: 1 << 19,
+            // measured 3_633_789, 2.31x
+            copied_bytes: 1 << 23,
+            // measured 1901, 2.15x
+            sequence_items: 4096,
+            world: world::Limits::for_installs(),
+        }
+    }
+}
 /// Owned metadata, caller-selected game schema and graph. The cutscene classes
 /// share G1/G2 layouts; materials and VOB/decal records have checked game fields.
 /// Empty visual schemas retain their uninterpreted object version identifiers.

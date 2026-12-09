@@ -81,3 +81,49 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for whole Gothic I and II installations with their mods.
+    ///
+    /// The defaults of the crate's limits suit single files and reject whole
+    /// installations (a world or an archive of several hundred MiB). Each
+    /// `Limits` type of the crate and [`vfs::WriteOptions`] has a
+    /// `for_installs` preset. Each value is the next power of two at or above
+    /// twice the largest use measured over Gothic I, Gothic II with Night of
+    /// the Raven and six mods: every file of each installation that the crate
+    /// reads with unbounded limits, each archive mounted, written back, and
+    /// every instance of every class of their scripts initialized. A value
+    /// therefore covers its measured maximum with a margin of two to four
+    /// times; the source states both for each value. Fields that no measured
+    /// file used (Union compression, embedded material tables, texture
+    /// conversion, some script runtime bounds) keep their defaults.
+    ///
+    /// Running game logic in [`daedalus::vm`] may need more than the measured
+    /// instance initialization. Values that do not fit `usize` on the target
+    /// are clamped to `usize::MAX`.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 5_178_732_118 (a mod's archives together), 3.32x
+            input_bytes: clamp_usize(1 << 34),
+            // measured 22_653, 2.89x
+            entries: 1 << 16,
+            // measured 6, 2.67x
+            nesting: 16,
+            // measured 4_867_724_210, 3.53x
+            payload_bytes: clamp_usize(1 << 34),
+            // measured 195_300_450 (a world), 2.75x
+            file_payload_bytes: 1 << 29,
+            // not used by the measured archives: the defaults
+            ..Self::default()
+        }
+    }
+}
+
+/// `value`, or `usize::MAX` where `usize` cannot hold it.
+pub(crate) const fn clamp_usize(value: u64) -> usize {
+    if value > usize::MAX as u64 {
+        usize::MAX
+    } else {
+        value as usize
+    }
+}

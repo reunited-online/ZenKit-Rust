@@ -21,6 +21,10 @@ Module documentation lists supported format versions, conversion rules and
 unsupported records. Public tests use synthetic fixtures; compatibility with
 arbitrary game installations or mods is not guaranteed.
 
+Default limits suit single files and reject whole installations. Each `Limits`
+type and `vfs::WriteOptions` has a `for_installs()` preset, measured on Gothic I,
+Gothic II and six mods; `zenkit::Limits::for_installs` describes the measurement.
+
 Add a path dependency:
 
 ```toml

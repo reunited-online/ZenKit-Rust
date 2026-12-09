@@ -73,6 +73,32 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for the animations, morph meshes and model scripts of whole
+    /// installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 4_356_865, 3.85x
+            bytes: 1 << 24,
+            // measured 5_171_725, 3.24x
+            owned_bytes: 1 << 24,
+            // measured 426_291, 2.46x
+            elements: 1 << 20,
+            // measured 5033, 3.26x
+            chunks: 1 << 14,
+            // measured 293, 3.49x
+            string_bytes: 1024,
+            // measured 19_454, 3.37x
+            tokens: 1 << 16,
+            // measured 3, 2.67x
+            depth: 8,
+            // material tables: not used by the measured files, the defaults
+            ..Self::default()
+        }
+    }
+}
 impl Limits {
     pub(crate) fn budget<'a>(self) -> Budget<'a> {
         Budget::new(crate::mesh::Limits {

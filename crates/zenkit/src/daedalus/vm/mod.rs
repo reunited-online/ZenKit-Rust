@@ -367,6 +367,35 @@ impl Default for Limits {
         }
     }
 }
+
+impl Limits {
+    /// A preset for initializing every instance of the scripts of whole
+    /// installations in one VM. Running game logic may need more `fuel`,
+    /// `stack` and `frames`.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 443_694, 2.36x
+            cells: 1 << 20,
+            // measured 1_494_779, 2.81x
+            string_bytes: 1 << 22,
+            // measured 6444, 2.54x
+            instances: 1 << 14,
+            // measured 389, 2.63x
+            bindings: 1024,
+            // measured 8, 2.00x
+            stack: 16,
+            // measured 5, 3.20x
+            frames: 16,
+            // measured 3896 (one instance initialization), 2.10x
+            fuel: 8192,
+            // host_depth, snapshot_cells, trace_frames and
+            // diagnostic_name_bytes: not used by the measured initialization,
+            // the defaults
+            ..Self::default()
+        }
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Policy {
     /// Null member reads yield zero/empty; writes are ignored. Otherwise they fail.

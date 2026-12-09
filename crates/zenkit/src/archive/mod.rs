@@ -113,6 +113,25 @@ impl Default for Limits {
     }
 }
 
+impl Limits {
+    /// A preset for the archives (worlds) of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 195_300_450 (a world), 2.75x
+            bytes: 1 << 29,
+            // measured 700, 2.93x
+            field_bytes: 2048,
+            // measured 246_557, 2.13x
+            objects: 1 << 19,
+            // measured 5, 3.20x
+            depth: 16,
+            // measured 39_147, 3.35x
+            keys: 1 << 17,
+        }
+    }
+}
+
 /// Expected primitive. Raw counts are exact for untagged BINARY and minimums
 /// for tagged ASCII/BIN_SAFE; their complete payloads are returned.
 /// Fixed typed values require exact shapes. A raw/rawFloat wire tag permits a

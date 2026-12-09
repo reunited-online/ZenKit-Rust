@@ -56,6 +56,19 @@ impl Default for WriteOptions {
     }
 }
 
+impl WriteOptions {
+    /// Ordinary output of up to 4 GiB, a preset for writing back the archives
+    /// of whole installations (the largest measured: 2_139_506_500 bytes,
+    /// margin 2.01x). See [`crate::Limits::for_installs`] for how the values
+    /// were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            output_bytes: crate::clamp_usize(1 << 32),
+            ..Self::default()
+        }
+    }
+}
+
 enum Contents {
     Directory {
         first_child: usize,

@@ -89,6 +89,29 @@ impl Default for Limits {
     }
 }
 
+impl Limits {
+    /// A preset for the compiled scripts of whole installations.
+    /// See [`crate::Limits::for_installs`] for how the values were measured.
+    pub fn for_installs() -> Self {
+        Self {
+            // measured 7_949_600, 2.11x
+            bytes: 1 << 24,
+            // measured 7_949_600, 2.11x
+            copied_bytes: 1 << 24,
+            // measured 77_915, 3.36x
+            symbols: 1 << 18,
+            // measured 78_099, 3.36x
+            values: 1 << 18,
+            // measured 1089, 3.76x
+            string_bytes: 4096,
+            // measured 2_401_146, 3.49x
+            code_bytes: 1 << 23,
+            // measured 178_127, 2.94x
+            index_items: 1 << 19,
+        }
+    }
+}
+
 /// A symbol or return type. Unknown values are preserved.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum DataType {
