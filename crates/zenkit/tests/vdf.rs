@@ -334,3 +334,54 @@ fn reader_handles_short_reads_and_preserves_io_source() {
     let error = Vdf::from_reader(Broken, ReadOptions::default()).unwrap_err();
     assert!(std::error::Error::source(&error).is_some());
 }
+
+#[test]
+fn header_file_count_may_count_directories_too() {
+    use zenkit::{
+        GameVersion,
+        vfs::{Overwrite, SaveOptions, Timestamp, Vfs},
+    };
+    let mut source = Vfs::default();
+    source.mkdir(b"_WORK/DATA", None).unwrap();
+    source
+        .insert_file(
+            b"_WORK/DATA/A.TXT",
+            b"hello".to_vec(),
+            None,
+            Overwrite::KeepExisting,
+        )
+        .unwrap();
+    let mut bytes = source
+        .to_bytes(SaveOptions::new(
+            GameVersion::Gothic2,
+            Timestamp::from_unix_seconds(1_728_907_200),
+        ))
+        .unwrap();
+    let entries = u32::from_le_bytes(bytes[272..276].try_into().unwrap());
+    let files = u32::from_le_bytes(bytes[276..280].try_into().unwrap());
+    assert_eq!((entries, files), (3, 1));
+
+    // The entry count in the file count field, as some archive tools write it.
+    set(&mut bytes, 276, entries);
+    let archive = parse(&bytes).unwrap();
+    assert_eq!(
+        archive.resolve(b"_WORK/DATA/A.TXT").unwrap().payload(),
+        Some(&b"hello"[..])
+    );
+    assert_eq!(archive.to_bytes().unwrap(), bytes);
+    let mut vfs = Vfs::default();
+    vfs.mount_archive(archive, b"/", Overwrite::KeepExisting)
+        .unwrap();
+    assert_eq!(
+        vfs.resolve(b"_WORK/DATA/A.TXT").unwrap().payload(),
+        Some(&b"hello"[..])
+    );
+
+    // Any other count is still rejected.
+    for wrong in [0, 2, 4] {
+        set(&mut bytes, 276, wrong);
+        let error = parse(&bytes).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::InvalidData, "file count {wrong}");
+        assert_eq!(error.offset, Some(if wrong > entries { 288 } else { 276 }));
+    }
+}

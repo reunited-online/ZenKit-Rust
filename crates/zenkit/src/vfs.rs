@@ -284,6 +284,8 @@ impl Vdf {
     /// Take ownership of archive bytes without copying the input buffer.
     /// Compressed payloads are separately decoded during parsing; ordinary payloads
     /// borrow ranges within this buffer. Unknown gap/trailer bytes remain owned.
+    /// The header's file count must equal the number of file records or the number
+    /// of all catalog entries (directories included), as some archive tools write it.
     ///
     /// # Errors
     /// Malformed/truncated data, unsupported signatures/format, or exceeded parsing
@@ -396,7 +398,10 @@ impl Vdf {
                 parent: None,
             });
         }
-        if files != file_count {
+        // Some archive tools write the entry count (directories included) into the file
+        // count field, and the game loads such archives. Any other value must be the
+        // number of file records.
+        if files != file_count && file_count != count {
             return Err(invalid(276, "VDF file count mismatch"));
         }
 
