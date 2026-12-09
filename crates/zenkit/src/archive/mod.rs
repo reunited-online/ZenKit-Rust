@@ -6,6 +6,9 @@
 //! denotes a reference; both remain visible.
 //! BINARY stores neither field names nor types, so callers supply [`ValueType`].
 //! Strings are bytes; use `std::str::from_utf8` for explicit strict decoding.
+//! ASCII `enum` and `bool` values are 32-bit words written unsigned or, by some
+//! tools, signed (`-1` reads as `0xFFFFFFFF`, a true bool); they are written
+//! back unsigned.
 //!
 //! ```
 //! use zenkit::archive::{Format, Header, Limits, Reader, Value, ValueType, Writer};
