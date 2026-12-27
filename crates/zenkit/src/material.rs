@@ -615,7 +615,6 @@ impl fmt::Debug for MaterialRecord {
             .finish()
     }
 }
-/// A BINARY record's offset, declared length and read length.
 /// A BINARY record whose declared length differs from its fields: its offset,
 /// declared length and read length, and whether the bytes between were skipped.
 pub(crate) type LengthMismatch = (usize, usize, usize, bool);
