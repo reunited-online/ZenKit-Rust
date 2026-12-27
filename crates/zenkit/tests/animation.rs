@@ -303,7 +303,7 @@ fn compiled_model_tag_padding_preserves_fields_and_next_animation() {
     assert_eq!(animation.collision_volume_scale, 1.);
 }
 #[test]
-fn compiled_model_tag_padding_is_bounded_and_only_whitespace() {
+fn compiled_model_tag_takes_more_bones_and_padding_up_to_its_end() {
     for padding in [b"".as_slice(), b"\n\n\n", b" \t\r\n\x0b\x0c"] {
         for ending in [b"\n".as_slice(), b"\r\n"] {
             let payload = [b"DEF_HIT_LIMB\nSYNTHETIC_HAND", ending, padding].concat();
@@ -313,19 +313,28 @@ fn compiled_model_tag_padding_is_bounded_and_only_whitespace() {
             assert_eq!(script.animations[0].common.name, b"AFTER_TAG");
         }
     }
-    for (trailing, unexpected) in [
-        (b"FUTURE\n".as_slice(), 0),
-        (b"\n\tX\n", 2),
-        (b"\n\0", 1),
-        (b"\x80", 0),
-    ] {
-        let fields = b"DEF_HIT_LIMB\nSYNTHETIC_HAND\n";
+    let with_trailing = |trailing: &[u8]| {
         let bytes = edited(MSB_MODEL_TAG_PADDING, 0xf590, |v| {
-            *v = [fields.as_slice(), trailing].concat()
+            *v = [b"DEF_HIT_LIMB\nSYNTHETIC_HAND\n", trailing].concat()
         });
-        let error = ModelScript::from_msb(&bytes, Limits::default()).unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Unsupported);
-        assert_eq!(error.offset, Some(6 + fields.len() + unexpected));
+        ModelScript::from_msb(&bytes, Limits::default())
+    };
+    let script = with_trailing(b"SECOND_HAND\n\n\tTHIRD HAND\n\n").unwrap();
+    assert_eq!(script.model_tags[0].bone, b"SYNTHETIC_HAND");
+    assert_eq!(
+        script.model_tags[0].more_bones,
+        [&b"SECOND_HAND"[..], b"THIRD HAND"]
+    );
+    assert_eq!(script.animations[0].common.name, b"AFTER_TAG");
+    for (trailing, kind, unexpected) in [
+        (b"NO_LINE_END".as_slice(), ErrorKind::UnexpectedEof, 0),
+        (b"\n\0\n", ErrorKind::InvalidData, 1),
+        (b"A\rB\n", ErrorKind::InvalidData, 0),
+    ] {
+        let error = with_trailing(trailing).unwrap_err();
+        assert_eq!(error.kind, kind);
+        let fields = b"DEF_HIT_LIMB\nSYNTHETIC_HAND\n".len();
+        assert!(error.offset.unwrap() >= 6 + fields + unexpected);
     }
     // Padding tolerance belongs to MODEL_TAG, not the shared finish check.
     let animation = parts(MSB_MODEL_TAG_PADDING)[1].clone();

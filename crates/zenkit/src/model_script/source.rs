@@ -582,6 +582,7 @@ impl<'a> Parser<'a, '_, '_> {
                         frame: None,
                         name,
                         bone,
+                        more_bones: vec![],
                     },
                     self.b,
                     kw.offset,

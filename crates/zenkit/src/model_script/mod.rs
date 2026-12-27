@@ -18,7 +18,7 @@
 //! retain unknown bytes, and a colon written against them (`M:`).
 //!
 //! Binary strings use exact LF or CRLF delimiters with no leading-space trimming.
-//! Model-tag chunks permit trailing ASCII whitespace after the bone line.
+//! Model-tag chunks permit further bone lines and trailing ASCII whitespace.
 //! Unknown chunks/instructions fail explicitly. MSB MAX_FPS (F510), animation
 //! sync/batch chunks (F550/F560) and PFX-ground/set-mesh event chunks (F5A6/F5A7)
 //! return Unsupported. A swap-mesh chunk (F5A8) reads as the `DEF_SWAPMESH` tag it
@@ -192,6 +192,8 @@ pub struct ModelTag {
     pub frame: Option<i32>,
     pub name: Vec<u8>,
     pub bone: Vec<u8>,
+    /// Bones a compiled tag names after `bone`.
+    pub more_bones: Vec<Vec<u8>>,
 }
 #[derive(Clone, PartialEq)]
 pub struct Sound {

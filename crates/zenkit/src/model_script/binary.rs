@@ -208,20 +208,24 @@ pub(super) fn read(r: &mut Reader<'_>, b: &mut Budget) -> Result<ModelScript> {
                 push(&mut s.disabled_animations, v, b, p)?;
             }
             0xf590 => {
-                let v = ModelTag {
+                let mut v = ModelTag {
                     frame: Some(c.i32(CTX)?),
                     name: line(&mut c, b)?,
                     bone: line(&mut c, b)?,
+                    more_bones: vec![],
                 };
-                // Compiled model tags can pad the bone line with whitespace.
+                // Compiled model tags can pad the bone lines with whitespace.
                 // This substream ends at the declared chunk boundary.
-                let trailing_start = c.position();
-                if let Some(i) = c
-                    .take_bytes(c.remaining(), CTX)?
-                    .iter()
-                    .position(|&byte| !space(byte))
-                {
-                    return Err(at(ErrorKind::Unsupported, trailing_start + i));
+                loop {
+                    let rest = c.clone().take_bytes(c.remaining(), CTX)?;
+                    let Some(padding) = rest.iter().position(|&byte| !space(byte)) else {
+                        c.take_bytes(rest.len(), CTX)?;
+                        break;
+                    };
+                    c.take_bytes(padding, CTX)?;
+                    let p = c.position();
+                    let bone = line(&mut c, b)?;
+                    push(&mut v.more_bones, bone, b, p)?;
                 }
                 push(&mut s.model_tags, v, b, p)?;
             }
