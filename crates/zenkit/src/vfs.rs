@@ -297,8 +297,8 @@ impl Vdf {
     /// Take ownership of archive bytes without copying the input buffer.
     /// Compressed payloads are separately decoded during parsing; ordinary payloads
     /// borrow ranges within this buffer. Unknown gap/trailer bytes remain owned.
-    /// The header's file count must equal the number of file records or the number
-    /// of all catalog entries (directories included), as some archive tools write it.
+    /// The header's file count is not checked: archive tools write other numbers
+    /// into it. It stays as it is in the retained bytes.
     ///
     /// # Errors
     /// Malformed/truncated data, unsupported signatures/format, or exceeded parsing
@@ -313,7 +313,7 @@ impl Vdf {
             return Err(invalid(256, "VDF signature"));
         }
         let count = reader.u32("VDF entry count")? as usize;
-        let file_count = reader.u32("VDF file count")? as usize;
+        reader.u32("VDF file count")?;
         let timestamp_dos = reader.u32("VDF DOS timestamp")?;
         reader.u32("VDF declared size")?;
         let catalog = reader.u32("VDF catalog offset")? as usize;
@@ -325,7 +325,7 @@ impl Vdf {
             _ => return Err(Error::new(ErrorKind::Unsupported, 292, "VDF volume flags")),
         };
         limited(count, limits.entries, 272, "VDF entry count")?;
-        if file_count > count || catalog_offset < HEADER {
+        if catalog_offset < HEADER {
             return Err(invalid(288, "VDF catalog"));
         }
         let catalog_size = count
@@ -410,12 +410,6 @@ impl Vdf {
                 attributes,
                 parent: None,
             });
-        }
-        // Some archive tools write the entry count (directories included) into the file
-        // count field, and the game loads such archives. Any other value must be the
-        // number of file records.
-        if files != file_count && file_count != count {
-            return Err(invalid(276, "VDF file count mismatch"));
         }
 
         // Bound encoded streams at metadata and the next distinct file start.

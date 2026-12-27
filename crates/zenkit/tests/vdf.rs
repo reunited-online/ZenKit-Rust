@@ -192,7 +192,6 @@ fn rejects_cycles_missing_terminators_and_unreachable_entries() {
 fn rejects_invalid_extent_count_and_metadata_overlap() {
     for (offset, value) in [
         (272, u32::MAX),
-        (276, 5),
         (288, u32::MAX),
         (288, 1),
         (296 + 80 + 64, u32::MAX),
@@ -336,7 +335,7 @@ fn reader_handles_short_reads_and_preserves_io_source() {
 }
 
 #[test]
-fn header_file_count_may_count_directories_too() {
+fn header_file_count_is_not_checked() {
     use zenkit::{
         GameVersion,
         vfs::{Overwrite, SaveOptions, Timestamp, Vfs},
@@ -361,27 +360,14 @@ fn header_file_count_may_count_directories_too() {
     let files = u32::from_le_bytes(bytes[276..280].try_into().unwrap());
     assert_eq!((entries, files), (3, 1));
 
-    // The entry count in the file count field, as some archive tools write it.
-    set(&mut bytes, 276, entries);
-    let archive = parse(&bytes).unwrap();
-    assert_eq!(
-        archive.resolve(b"_WORK/DATA/A.TXT").unwrap().payload(),
-        Some(&b"hello"[..])
-    );
-    assert_eq!(archive.to_bytes().unwrap(), bytes);
-    let mut vfs = Vfs::default();
-    vfs.mount_archive(archive, b"/", Overwrite::KeepExisting)
-        .unwrap();
-    assert_eq!(
-        vfs.resolve(b"_WORK/DATA/A.TXT").unwrap().payload(),
-        Some(&b"hello"[..])
-    );
-
-    // Any other count is still rejected.
-    for wrong in [0, 2, 4] {
-        set(&mut bytes, 276, wrong);
-        let error = parse(&bytes).unwrap_err();
-        assert_eq!(error.kind, ErrorKind::InvalidData, "file count {wrong}");
-        assert_eq!(error.offset, Some(if wrong > entries { 288 } else { 276 }));
+    // Archive tools also write the entry count, one less, or something else.
+    for count in [entries, entries - 1, 0, u32::MAX] {
+        set(&mut bytes, 276, count);
+        let archive = parse(&bytes).unwrap();
+        assert_eq!(
+            archive.resolve(b"_WORK/DATA/A.TXT").unwrap().payload(),
+            Some(&b"hello"[..])
+        );
+        assert_eq!(archive.to_bytes().unwrap(), bytes);
     }
 }
