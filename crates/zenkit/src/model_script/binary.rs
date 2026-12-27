@@ -80,6 +80,12 @@ fn event(id: u16, r: &mut Reader<'_>, b: &mut Budget) -> Result<Event> {
             frame,
             index: whole(r)?,
         }),
+        0xf5a8 => Event::Tag(Tag {
+            frame,
+            name: b.copy(b"DEF_SWAPMESH", None)?,
+            arguments: vec![line(r, b)?, line(r, b)?],
+            attached: false,
+        }),
         0xf5a9 => Event::Morph(Morph {
             frame,
             animation: line(r, b)?,
@@ -107,7 +113,7 @@ pub(super) fn read(r: &mut Reader<'_>, b: &mut Budget) -> Result<ModelScript> {
             return Err(at(ErrorKind::Unsupported, p));
         }
         let (id, mut c) = chunk(r, b)?;
-        if group.is_some() && !matches!(id, 0xf5a1..=0xf5a5 | 0xf5a9 | 0xf5aa | 0xf5af) {
+        if group.is_some() && !matches!(id, 0xf5a1..=0xf5a5 | 0xf5a8..=0xf5aa | 0xf5af) {
             return Err(at(ErrorKind::InvalidData, p));
         }
         match id {
@@ -235,7 +241,7 @@ pub(super) fn read(r: &mut Reader<'_>, b: &mut Budget) -> Result<ModelScript> {
                     p,
                 )?;
             }
-            0xf5a1..=0xf5a5 | 0xf5a9 | 0xf5aa => {
+            0xf5a1..=0xf5a5 | 0xf5a8..=0xf5aa => {
                 let index = owner.ok_or_else(|| at(ErrorKind::InvalidData, p))?;
                 let v = event(id, &mut c, b)?;
                 push(&mut s.animations[index].events, v, b, p)?;

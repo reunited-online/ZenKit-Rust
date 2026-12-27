@@ -248,6 +248,29 @@ fn compiled_ignored_fields_are_retained() {
     );
 }
 #[test]
+fn compiled_swap_mesh_reads_as_its_source_tag() {
+    let swap = chunk(0xf5a8, b"\x03\0\0\0ZS_LEFTHAND\nZS_CROSSBOW\n");
+    let bytes: Vec<u8> = parts(MSB_MODEL_TAG_PADDING)
+        .into_iter()
+        .flat_map(|(id, _, v)| {
+            let mut out = chunk(id, &v);
+            if id == 0xf520 {
+                out.extend(chunk(0xf5a0, &1u32.to_le_bytes()));
+                out.extend(&swap);
+                out.extend(chunk(0xf5af, &[]));
+            }
+            out
+        })
+        .collect();
+    let compiled = ModelScript::from_msb(&bytes, Limits::default()).unwrap();
+    let text = source(
+        "ani(\"A\" 1 \"\" 0 0 M \"x\" F 0 1){*eventTag(3 \"DEF_SWAPMESH\" \"ZS_LEFTHAND\" \"ZS_CROSSBOW\")}",
+    )
+    .unwrap();
+    assert_eq!(compiled.animations[0].events.len(), 1);
+    assert!(compiled.animations[0].events == text.animations[0].events);
+}
+#[test]
 fn compiled_model_tag_padding_preserves_fields_and_next_animation() {
     // Independently authored wire fixture: the ASCII DEF_ prefix occupies the
     // integer field, followed by a tag name, a bone, and three empty lines.
